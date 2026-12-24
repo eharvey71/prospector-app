@@ -293,10 +293,19 @@ FORM QUESTIONS A HUMAN MUST ANSWER (from the application form):
 
 For each question the facts above can answer, produce a suggestion the
 candidate can copy into the form (short; for yes/no dropdowns just
-"Yes"/"No"). Copy the field text VERBATIM as the key. SKIP entirely:
-consent or legal acknowledgments, captchas, demographic/EEO questions,
-questions about interview or application history, and anything the facts
-don't cover — no suggestion is better than a guess.""",
+"Yes"/"No"). Copy the field text VERBATIM as the key.
+
+A fact covers a question when the answer FOLLOWS FROM it with certainty,
+not only when it is stated word for word. A location of "Richmond, VA"
+answers "Do you reside in one of the fifty United States?" — Virginia is
+one of them. It does NOT answer how many years of Python you have, or
+whether you would relocate, if nothing above says so. If you have to
+suppose anything about the candidate, skip the question.
+
+SKIP entirely: consent or legal acknowledgments, captchas,
+demographic/EEO questions, questions about interview or application
+history, and anything the facts don't cover — no suggestion is better
+than a guess.""",
         _EscalationSuggestions,
         system="You help a candidate finish a job application form by hand. "
                "Suggest answers only from the stated facts.",

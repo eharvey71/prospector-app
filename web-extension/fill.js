@@ -588,6 +588,10 @@
       return 0;
     }
 
+    // Three numbers that separate the three ways this comes out empty:
+    // nothing was asked, the engine declined to answer, or an answer
+    // came back and the control refused it.
+    const applied = [];
     let n = 0;
     for (const [label, value] of Object.entries(answers)) {
       const item = byLabel.get(label);
@@ -610,9 +614,20 @@
           el, (texts) => pickValueOption(texts, value));
         // Same verification the kit-driven combos get: what is shown has
         // to be what our own picker would have chosen.
-        if (norm(display) && pickValueOption([display], value) === 0) n++;
+        if (norm(display) && pickValueOption([display], value) === 0) {
+          n++;
+        } else {
+          console.warn(`[prospector] engine answered "${label.slice(0, 50)}" `
+            + `with ${JSON.stringify(value)} but the dropdown did not take it `
+            + `(showing ${JSON.stringify(display)})`);
+          continue;
+        }
       }
+      applied.push(label.slice(0, 40));
     }
+    console.log(`[prospector] engine: asked ${labels.length}, `
+      + `answered ${Object.keys(answers).length}, filled ${n}`,
+      { unanswered: labels.filter((l) => !(l in answers)).map((l) => l.slice(0, 40)) });
     return n;
   }
 
