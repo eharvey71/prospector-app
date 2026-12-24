@@ -493,6 +493,32 @@
     return count;
   }
 
+  // Forms that take a cover letter either as an upload or as text keep the
+  // text box behind a button — "Enter manually" on Greenhouse — so the
+  // textarea the letter belongs in does not exist until that is pressed.
+  // The letter was prepared and had a selector waiting for it, and was
+  // never pasted, because there was nothing on the page to paste into.
+  const LETTER_BOX = "textarea[name*='cover' i], textarea[id*='cover' i]";
+  async function revealLetterBox() {
+    const visible = (sel) => [...document.querySelectorAll(sel)]
+      .some((t) => t.offsetParent !== null);
+    if (visible(LETTER_BOX)) return true;
+    for (const group of document.querySelectorAll(
+        "[role='group'], fieldset, [class*='file-upload']")) {
+      const id = group.getAttribute("aria-labelledby");
+      const label = (id && document.getElementById(id)?.textContent)
+        || group.querySelector("legend, [class*='label']")?.textContent || "";
+      if (!/cover\s*letter/i.test(label)) continue;
+      const button = [...group.querySelectorAll("button, [role='button']")]
+        .find((b) => /enter manually|paste|type it|write/i.test(b.textContent));
+      if (!button) continue;
+      button.click();
+      await sleep(600);
+      return visible(LETTER_BOX);
+    }
+    return false;
+  }
+
   async function fillAll(pending) {
     let count = 0;
     const filledKeys = new Set();
@@ -511,13 +537,15 @@
         + "input[placeholder*='linkedin' i], input[aria-label*='linkedin' i]",
       "website": "input[name*='website' i], input[name*='portfolio' i]",
       "location": "input[name='location']",
-      "cover letter": "textarea[name*='cover'], #cover_letter_text, textarea[name='comments']",
+      "cover letter": "textarea[name*='cover' i], textarea[id*='cover' i], textarea[name='comments']",
     };
     // First VISIBLE, EMPTY match — plain querySelector was grabbing hidden
     // inputs (ATSes keep e.g. a hidden urls[LinkedIn] field alongside the
     // styled visible one) and "filling" them invisibly.
     const firstVisible = (sel) => [...document.querySelectorAll(sel)]
       .find((e) => e.offsetParent !== null && !e.value) || null;
+    if (pending.letter) await revealLetterBox();
+
     // Dropdowns go FIRST. A labelled dropdown is a more specific target
     // than any text box that happens to match the same words, and the
     // old order let one claim Country, mark the field used, and leave
