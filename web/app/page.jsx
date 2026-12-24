@@ -2,6 +2,7 @@
 // Queue: compact scannable rows, one per job; click a row to expand its
 // details, letter, and actions. Color is reserved for meaning.
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import {
@@ -867,7 +868,15 @@ export default function ReviewQueue() {
               </div>
               {skippingId === a.id && (
                 <div className="actions" style={{ alignItems: "center" }}>
-                  <span className="hint" style={{ margin: 0 }}>Why? (teaches the engine)</span>
+                  {/* NOT "teaches the engine" — nothing reads rejection_reason
+                      yet (see BACKLOG: skip-reason learning). A user skipped
+                      California jobs as "Wrong location" for weeks and kept
+                      getting them, reasonably believing the engine was broken.
+                      Point at the setting that actually filters instead. */}
+                  <span className="hint" style={{ margin: 0 }}>
+                    Why? (noted on the card; to filter these out, set your
+                    places in <Link href="/settings">Settings</Link>)
+                  </span>
                   {["Wrong location", "Too senior", "Wrong field",
                     "Salary too low", "Not this company", "Just not interested"]
                     .map((r) => (
