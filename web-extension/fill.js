@@ -287,22 +287,24 @@
     .filter((el) => el.offsetParent !== null && !el.closest(".iti"));
 
   const comboDisplay = (el) => {
-    const holder = el.closest("[class*='select'],[class*='combobox']")
-      || el.parentElement;
-    // react-select emits emotion classes like "css-1dimb5e-singleValue",
-    // so the kebab-case selector alone missed every one of them. BEM
-    // builds (classNamePrefix) give "select__single-value" instead, and
-    // some widgets only set aria-activedescendant or the input's value.
-    const shown = holder?.querySelector(
-      "[class*='single-value'],[class*='singleValue'],[class*='selected-value']");
-    if (shown?.textContent.trim()) return shown.textContent.trim();
+    // Walk UP from the element, never from the element itself. Greenhouse
+    // runs react-select with classNamePrefix="select", so the input's own
+    // class is "select__input" — and el.closest("[class*='select']")
+    // therefore returned the input, inside which there is nothing to
+    // find. The committed value lives in a sibling, ".select__single-value",
+    // a couple of levels up. This never matched on any Greenhouse form.
+    const VALUE_SEL = "[class*='single-value'],[class*='singleValue'],"
+      + "[class*='selected-value']";
+    for (let n = el.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
+      const shown = n.querySelector(VALUE_SEL);
+      if (shown?.textContent.trim()) return shown.textContent.trim();
+    }
     const active = el.getAttribute("aria-activedescendant");
     const node = active && document.getElementById(active);
     if (node?.textContent.trim()) return node.textContent.trim();
-    // NOT el.value for a combobox: that is the draft search text, so
-    // after the keyboard path types "Yes" into it, reading it back says
-    // "Yes" and the fill verifies itself. React then clears the draft on
-    // blur and the field is empty — reported as filled, visibly not.
+    // NOT el.value for a combobox: that is the draft search text, so the
+    // keyboard path would read back what it had just typed and verify
+    // itself.
     if (el.getAttribute("role") === "combobox") return "";
     return (el.value || (el.tagName === "BUTTON" ? el.textContent : "") || "").trim();
   };
