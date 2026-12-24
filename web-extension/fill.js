@@ -289,8 +289,17 @@
   const comboDisplay = (el) => {
     const holder = el.closest("[class*='select'],[class*='combobox']")
       || el.parentElement;
-    return (holder?.querySelector("[class*='single-value']")?.textContent
-      || el.value || (el.tagName === "BUTTON" ? el.textContent : "") || "").trim();
+    // react-select emits emotion classes like "css-1dimb5e-singleValue",
+    // so the kebab-case selector alone missed every one of them. BEM
+    // builds (classNamePrefix) give "select__single-value" instead, and
+    // some widgets only set aria-activedescendant or the input's value.
+    const shown = holder?.querySelector(
+      "[class*='single-value'],[class*='singleValue'],[class*='selected-value']");
+    if (shown?.textContent.trim()) return shown.textContent.trim();
+    const active = el.getAttribute("aria-activedescendant");
+    const node = active && document.getElementById(active);
+    if (node?.textContent.trim()) return node.textContent.trim();
+    return (el.value || (el.tagName === "BUTTON" ? el.textContent : "") || "").trim();
   };
 
   /** Open a custom dropdown, let `choose(optionTexts)` pick an index, click
@@ -313,10 +322,38 @@
       mouse(document.body, "mousedown");
       return "";
     }
+    const wanted = opts[i].textContent.trim();
     mouse(opts[i], "mousedown"); mouse(opts[i], "mouseup");
     if (typeof opts[i].click === "function") opts[i].click();
     await sleep(250);
-    return comboDisplay(el);
+    let display = comboDisplay(el);
+    if (display) return display;
+
+    // Clicking the option does nothing on some widgets — Greenhouse's
+    // current form among them, where even a real trusted click leaves it
+    // empty. Those listen to the keyboard instead: type to filter, then
+    // commit the highlighted option. React only sees a typed value set
+    // through the native setter, hence setValue.
+    if (el.tagName === "INPUT" && !el.readOnly) {
+      setValue(el, wanted);
+      await sleep(450);
+      for (const key of ["ArrowDown", "Enter"]) {
+        for (const type of ["keydown", "keyup"]) {
+          el.dispatchEvent(new KeyboardEvent(type, {
+            key, code: key, bubbles: true, cancelable: true,
+          }));
+        }
+        await sleep(150);
+      }
+      await sleep(250);
+      display = comboDisplay(el);
+      // Typing left text in the box and nothing committed it: clear it,
+      // or the field looks answered while holding a value the widget
+      // never accepted. That is how a city ended up displayed in a
+      // Yes/No dropdown once already.
+      if (!display && el.value) setValue(el, "");
+    }
+    return display;
   }
 
   async function fillEEOCombos(eeo, doneCats) {
