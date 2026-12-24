@@ -525,6 +525,30 @@ export default function ReviewQueue() {
       add("State", US_STATES[m[2].toUpperCase()] || m[2]);
       add("Country", "United States");
     }
+
+    // Everything below was already on the profile and simply never
+    // reached the form. Forms ask for it constantly — current employer,
+    // school, grad year, desired salary — and without it the extension
+    // filled six fields on a nineteen-field application.
+    const job = (u.work_history || [])[0];
+    if (job) {
+      add("Current company", job.company);
+      add("Current title", job.title);
+    }
+    const edu = (u.education || [])[0];
+    if (edu) {
+      add("School", edu.school);
+      add("Degree", edu.degree);
+      add("Graduation year", edu.year);
+    }
+    add("Desired salary", u.salary_target);
+    add("Work authorization", u.work_auth);
+
+    // Tri-state on purpose: null means the profile does not say, and an
+    // unanswered screener must stay unanswered rather than default to No.
+    const yn = (v) => (v === true ? "Yes" : v === false ? "No" : null);
+    add("Open to relocation", yn(u.screeners?.open_to_relocation));
+    add("Willing to work onsite", yn(u.screeners?.onsite_ok));
     return kit;
   }
 

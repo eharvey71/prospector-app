@@ -30,12 +30,28 @@
   // "employee s", so patterns match that form.
   const THIRD_PARTY = /referr|of the employee|their (?:full )?name|emergency contact|next of kin|supervisor s|manager s name|person who/;
 
+  // Questions phrased in plain English share no words with the kit's
+  // field name: "Where do you currently reside and plan to work from?"
+  // is a location question with not one token in common with
+  // "Location (City)", so token overlap can never find it. Keyed by
+  // fieldKey(), i.e. after "(City)" has been stripped.
+  const SYNONYMS = {
+    "location": /\breside\b|currently live|where are you based|located in/,
+    "current company": /current employer|present employer|who do you currently work/,
+    "current title": /current role|current position|your job title/,
+    "graduation year": /year of graduation|when did you graduate/,
+    "desired salary": /salary expectation|compensation expectation|expected salary/,
+    "open to relocation": /willing to relocate|open to reloc/,
+    "willing to work onsite": /work onsite|work on site|commute|in office/,
+  };
+
   function labelMatches(field, label) {
     const f = fieldKey(field), l = norm(label);
     if (!f || !l) return false;
     if (SENSITIVE.test(l) && !SENSITIVE.test(f)) return false;
     if (MONEY.test(l) && !MONEY.test(f)) return false;
     if (THIRD_PARTY.test(l) && !THIRD_PARTY.test(f)) return false;
+    if (SYNONYMS[f] && SYNONYMS[f].test(l)) return true;
     if (f === l) return true;
     const ft = f.split(" "), lt = l.split(" ");
     if (ft.every((t) => lt.includes(t))) {
@@ -409,6 +425,28 @@
       await sleep(500);
     }
     for (const c of eeoDone) filledKeys.add("eeo " + c);
+
+    // Sensitive questions asked as FREE TEXT. The EEO passes above only
+    // drive selects, radios and comboboxes, and labelMatches refuses to
+    // put a generic kit value into a label mentioning visas or veterans —
+    // correct, since those answers are not interchangeable. The result
+    // was that a plain text box reading "Will you now or in the future
+    // require an employer sponsored work visa?" could never be answered
+    // at all, though the profile says exactly that.
+    //
+    // Only the EEO kit feeds these, matched by the same category rules
+    // the dropdowns use, so the answer is the one the user actually gave.
+    for (const el of fillables()) {
+      if (el.value) continue;
+      const label = norm(labelFor(el));
+      const cat = EEO_ORDER.find((c) => EEO_LABELS[c].test(label));
+      if (!cat) continue;
+      const entry = (pending.eeo || []).find((e) => e.cat === cat);
+      if (!entry || !entry.value) continue;
+      setValue(el, entry.value);
+      count++;
+      filledKeys.add("eeo text " + cat);
+    }
     return { count, filledKeys };
   }
 
