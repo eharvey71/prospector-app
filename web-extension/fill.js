@@ -326,9 +326,27 @@
     mouse(el, "mousedown"); mouse(el, "mouseup");
     if (typeof el.click === "function") el.click();
     await sleep(400);   // listbox options can render lazily
+    // Options from THIS dropdown's listbox only. A global query for
+    // [role=option] returns every listbox on the page — that page keeps
+    // hundreds of option nodes alive at once — so a Yes/No dropdown
+    // asked for "Yes" was finding another dropdown's "Yes" and clicking
+    // that instead, leaving its own field empty. Country never hit this
+    // because "United States +1" happens to be unique on the page.
+    //
+    // aria-controls/aria-owns names the listbox; fall back to the
+    // control's own container, and only then to the whole document.
+    const ownedId = el.getAttribute("aria-controls")
+      || el.getAttribute("aria-owns");
+    let scope = ownedId && document.getElementById(ownedId);
+    if (!scope) {
+      for (let n = el.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
+        if (n.querySelectorAll("[role='combobox'],select").length > 1) break;
+        if (n.querySelector("[role='option']")) { scope = n; break; }
+      }
+    }
     // Greenhouse pages carry ~230 hidden intl-tel-input options; visible
     // + non-.iti filtering is load-bearing here.
-    const opts = [...document.querySelectorAll("[role='option']")]
+    const opts = [...(scope || document).querySelectorAll("[role='option']")]
       .filter((o) => o.offsetParent !== null && !o.closest(".iti"));
     const i = opts.length ? choose(opts.map((o) => norm(o.textContent))) : -1;
     if (i < 0) {   // nothing safe to pick — close and move on
