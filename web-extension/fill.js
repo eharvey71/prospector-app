@@ -355,11 +355,21 @@
         const iti = !!el.closest(".iti");
         const match = values.find(({ field, value }) =>
           value && !filledKeys.has(fieldKey(field)) && labelMatches(field, label));
+        // "(no kit field)" conflates three different failures. Split them:
+        // byLabel ignores value and filledKeys, so a field that appears
+        // here but not in `matched` was rejected for one of those two.
+        const byLabel = values.filter((v) => labelMatches(v.field, label));
+        const why = match ? "" : byLabel.map((v) => !v.value
+          ? `${v.field}: empty value`
+          : filledKeys.has(fieldKey(v.field))
+            ? `${v.field}: already filled earlier`
+            : `${v.field}: ???`).join("; ") || "no field matches this label";
         return {
           label: label.slice(0, 50) || "(no label)",
           tag: el.tagName.toLowerCase(),
           skipped: hidden ? "hidden" : iti ? "inside .iti" : "",
           matched: match ? match.field : "(no kit field)",
+          why,
           shows: comboDisplay(el) || "",
         };
       });
