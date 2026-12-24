@@ -142,6 +142,14 @@
       && !["hidden", "submit", "button", "file", "radio", "checkbox"].includes(el.type)
       && el.getAttribute("role") !== "combobox"
       && el.getAttribute("aria-haspopup") !== "listbox"
+      // react-select puts a hidden <input required aria-hidden="true">
+      // beside every required dropdown, for the browser's own form
+      // validation. It is a plain text input with the dropdown's label,
+      // so it passed for the field itself: an answer typed into it
+      // counted as filled while the visible dropdown stayed on
+      // "Select...". Nothing a person can't see or tab to is a field.
+      && el.getAttribute("aria-hidden") !== "true"
+      && el.tabIndex !== -1
       && !el.closest(".iti")
       && !el.value);
 
@@ -395,7 +403,16 @@
     let display = comboDisplay(el);
     console.log(`[prospector]   chose ${JSON.stringify(wanted)} -> `
       + `shows ${JSON.stringify(display)}`);
-    if (display) return display;
+    // A control may show only part of what was chosen: the phone-country
+    // widget shows "+1" for "United States +1". That is a committed
+    // selection, and callers verifying the display against the VALUE
+    // ("United States") were reporting it as a failure on a field that
+    // had filled correctly. When the display agrees with the option just
+    // chosen, report the option.
+    if (display) {
+      const d = norm(display), w = norm(wanted);
+      return (d && (w.includes(d) || d.includes(w))) ? wanted : display;
+    }
 
     // Clicking the option does nothing on some widgets — Greenhouse's
     // current form among them, where even a real trusted click leaves it
@@ -661,10 +678,11 @@
     // so no rule reaches them, and as a combobox the model never saw
     // them either. An answer is applied the way that control accepts
     // one — typed, or chosen from its options.
+    // Dropdowns first, for the same reason the kit pass runs them first:
+    // labels are deduplicated below and the first claim wins, so a stray
+    // text input sharing a dropdown's label must not get there before
+    // the dropdown does.
     const open = [];
-    for (const el of fillables()) {
-      if (!el.value) open.push({ el, kind: "text" });
-    }
     for (const el of visibleCombos()) {
       if (!comboDisplay(el)) open.push({ el, kind: "combo" });
     }
@@ -672,6 +690,9 @@
       if (el.offsetParent !== null && el.selectedIndex <= 0) {
         open.push({ el, kind: "select" });
       }
+    }
+    for (const el of fillables()) {
+      if (!el.value) open.push({ el, kind: "text" });
     }
     if (!open.length) return 0;
     // Longer labels first: a long question is the kind a rule cannot
