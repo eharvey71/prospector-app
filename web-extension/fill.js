@@ -662,9 +662,14 @@
       }
       applied.push(label.slice(0, 40));
     }
+    // Plain text, not an object: the console collapses an object and the
+    // unanswered list is the whole point of this line.
+    const unanswered = labels.filter((l) => !(l in answers));
     console.log(`[prospector] engine: asked ${labels.length}, `
-      + `answered ${Object.keys(answers).length}, filled ${n}`,
-      { unanswered: labels.filter((l) => !(l in answers)).map((l) => l.slice(0, 40)) });
+      + `answered ${Object.keys(answers).length}, filled ${n}`
+      + (unanswered.length
+          ? `\n  unanswered: ${unanswered.map((l) => l.slice(0, 60)).join(" // ")}`
+          : ""));
     return n;
   }
 
