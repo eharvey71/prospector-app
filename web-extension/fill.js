@@ -576,6 +576,22 @@
   // ------------------------------------------------------------------
   const ENGINE_MAX = 25;
 
+  // The engine answers a question, not a control: asked "Do you reside in
+  // one of the fifty United States?" it replies "Yes, I reside in one of
+  // the fifty United States." — which matches no option in a Yes/No
+  // dropdown, so the field stayed blank while the log said it had been
+  // answered. Country ("United States") and work authorization ("Yes")
+  // came back as bare values and always worked, which is why this looked
+  // like one broken widget rather than a shape mismatch.
+  function pickAnswerOption(optionTexts, value) {
+    const lead = /^\s*(yes|no)\b/i.exec(value);
+    for (const candidate of lead ? [value, lead[1]] : [value]) {
+      const i = pickValueOption(optionTexts, candidate);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
   async function askEngine(pending) {
     if (!pending.idToken || !pending.appId || !pending.project) return 0;
     // Text boxes, dropdowns and native selects alike. Restricting this
@@ -661,17 +677,17 @@
       } else if (kind === "select") {
         // Only ever an option the control actually offers. A model's
         // "Yes" has to BE one of the choices, not become one.
-        const i = pickValueOption([...el.options].map((o) => o.textContent), value);
+        const i = pickAnswerOption([...el.options].map((o) => o.textContent), value);
         if (i < 0) continue;
         el.value = el.options[i].value;
         el.dispatchEvent(new Event("change", { bubbles: true }));
         n++;
       } else {
         const display = await driveCombo(
-          el, (texts) => pickValueOption(texts, value));
+          el, (texts) => pickAnswerOption(texts, value));
         // Same verification the kit-driven combos get: what is shown has
         // to be what our own picker would have chosen.
-        if (norm(display) && pickValueOption([display], value) === 0) {
+        if (norm(display) && pickAnswerOption([display], value) === 0) {
           n++;
         } else {
           console.warn(`[prospector] engine answered "${label.slice(0, 50)}" `
