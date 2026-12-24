@@ -628,11 +628,24 @@
     // Three numbers that separate the three ways this comes out empty:
     // nothing was asked, the engine declined to answer, or an answer
     // came back and the control refused it.
+    // The engine is asked to copy each label verbatim as its key, and
+    // mostly does — but a trailing "*", a stray space or a smart
+    // apostrophe is enough to miss an exact lookup, and the answer was
+    // then dropped without a word. That is how a correctly answered
+    // question came back as an empty field with nothing in the log.
+    const byNorm = new Map();
+    for (const [label, item] of byLabel) byNorm.set(norm(label), item);
+
     const applied = [];
     let n = 0;
     for (const [label, value] of Object.entries(answers)) {
-      const item = byLabel.get(label);
-      if (!item || !value) continue;
+      const item = byLabel.get(label) || byNorm.get(norm(label));
+      if (!value) continue;
+      if (!item) {
+        console.warn(`[prospector] engine answered "${label.slice(0, 60)}" `
+          + `but no field on the page has that label`);
+        continue;
+      }
       const { el, kind } = item;
       if (kind === "text") {
         if (el.value) continue;
