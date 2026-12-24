@@ -359,6 +359,13 @@
       if (norm(display) && pickValueOption([display], match.value) === 0) {
         count++;
         filledKeys.add(fieldKey(match.field));
+      } else {
+        // A dropdown that matched a field and still came out empty is
+        // the one failure here with no visible trace — the box simply
+        // looks untouched. Say which, and what it ended up showing.
+        console.warn(`[prospector] dropdown "${label.trim().slice(0, 60)}" `
+          + `matched "${match.field}" but did not take it `
+          + `(showing ${JSON.stringify(display)})`);
       }
     }
     return count;
@@ -483,15 +490,32 @@
 
   async function askEngine(pending) {
     if (!pending.idToken || !pending.appId || !pending.project) return 0;
-    const open = fillables().filter((el) => !el.value && norm(labelFor(el)));
+    // Text boxes, dropdowns and native selects alike. Restricting this
+    // to text boxes left questions like "Do you reside in one of the
+    // fifty United States?" permanently blank: no kit field names them,
+    // so no rule reaches them, and as a combobox the model never saw
+    // them either. An answer is applied the way that control accepts
+    // one — typed, or chosen from its options.
+    const open = [];
+    for (const el of fillables()) {
+      if (!el.value) open.push({ el, kind: "text" });
+    }
+    for (const el of visibleCombos()) {
+      if (!comboDisplay(el)) open.push({ el, kind: "combo" });
+    }
+    for (const el of document.querySelectorAll("select")) {
+      if (el.offsetParent !== null && el.selectedIndex <= 0) {
+        open.push({ el, kind: "select" });
+      }
+    }
     if (!open.length) return 0;
     // Longer labels first: a long question is the kind a rule cannot
     // match and the model can, and the cap is small.
     const byLabel = new Map();
-    for (const el of open) {
-      const label = labelFor(el).trim().replace(/\s+/g, " ");
-      if (label.length > 300 || byLabel.has(label)) continue;
-      byLabel.set(label, el);
+    for (const item of open) {
+      const label = labelFor(item.el).trim().replace(/\s+/g, " ");
+      if (!norm(label) || label.length > 300 || byLabel.has(label)) continue;
+      byLabel.set(label, item);
     }
     const labels = [...byLabel.keys()]
       .sort((a, b) => b.length - a.length).slice(0, ENGINE_MAX);
@@ -522,10 +546,28 @@
 
     let n = 0;
     for (const [label, value] of Object.entries(answers)) {
-      const el = byLabel.get(label);
-      if (!el || el.value || !value) continue;
-      setValue(el, value);
-      n++;
+      const item = byLabel.get(label);
+      if (!item || !value) continue;
+      const { el, kind } = item;
+      if (kind === "text") {
+        if (el.value) continue;
+        setValue(el, value);
+        n++;
+      } else if (kind === "select") {
+        // Only ever an option the control actually offers. A model's
+        // "Yes" has to BE one of the choices, not become one.
+        const i = pickValueOption([...el.options].map((o) => o.textContent), value);
+        if (i < 0) continue;
+        el.value = el.options[i].value;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        n++;
+      } else {
+        const display = await driveCombo(
+          el, (texts) => pickValueOption(texts, value));
+        // Same verification the kit-driven combos get: what is shown has
+        // to be what our own picker would have chosen.
+        if (norm(display) && pickValueOption([display], value) === 0) n++;
+      }
     }
     return n;
   }
