@@ -299,6 +299,11 @@
     const active = el.getAttribute("aria-activedescendant");
     const node = active && document.getElementById(active);
     if (node?.textContent.trim()) return node.textContent.trim();
+    // NOT el.value for a combobox: that is the draft search text, so
+    // after the keyboard path types "Yes" into it, reading it back says
+    // "Yes" and the fill verifies itself. React then clears the draft on
+    // blur and the field is empty — reported as filled, visibly not.
+    if (el.getAttribute("role") === "combobox") return "";
     return (el.value || (el.tagName === "BUTTON" ? el.textContent : "") || "").trim();
   };
 
