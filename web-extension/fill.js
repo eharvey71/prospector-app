@@ -287,15 +287,29 @@
   // its dropdowns and then silently failed to select anything from them.
   // Verified on a live Greenhouse form: mouse events did nothing, the
   // same sequence as PointerEvent set the value first try.
-  const press = (el) => {
-    for (const type of ["pointerdown", "pointerup"]) {
-      el.dispatchEvent(new PointerEvent(type, {
-        bubbles: true, cancelable: true, view: window,
-        pointerId: 1, isPrimary: true, pointerType: "mouse",
-      }));
-    }
+  const pointer = (el, type) => el.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, view: window,
+    pointerId: 1, isPrimary: true, pointerType: "mouse",
+  }));
+
+  // These two sequences are NOT the same, and merging them broke both.
+  // Verified against a live Greenhouse form, one sequence at a time.
+  //
+  // Opening takes no pointerup: react-select toggles on it, so a full
+  // press opens the menu and immediately closes it again, after which
+  // there are no options to find.
+  const openControl = (el) => {
+    el.focus?.();
+    pointer(el, "pointerdown");
     mouse(el, "mousedown");
     mouse(el, "mouseup");
+    if (typeof el.click === "function") el.click();
+  };
+
+  // Choosing takes pointer events and the click, and no mouse events.
+  const chooseOption = (el) => {
+    pointer(el, "pointerdown");
+    pointer(el, "pointerup");
     if (typeof el.click === "function") el.click();
   };
 
@@ -340,8 +354,7 @@
   async function driveCombo(el, choose) {
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return "";
     if (comboDisplay(el)) return "";        // already answered — never overwrite
-    el.focus?.();
-    press(el);
+    openControl(el);
     await sleep(400);   // listbox options can render lazily
     // Options from THIS dropdown's listbox only. A global query for
     // [role=option] returns every listbox on the page — that page keeps
@@ -372,7 +385,7 @@
       return "";
     }
     const wanted = opts[i].textContent.trim();
-    press(opts[i]);
+    chooseOption(opts[i]);
     await sleep(250);
     let display = comboDisplay(el);
     if (display) return display;
