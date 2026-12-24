@@ -36,7 +36,10 @@
   // "Location (City)", so token overlap can never find it. Keyed by
   // fieldKey(), i.e. after "(City)" has been stripped.
   const SYNONYMS = {
-    "location": /\breside\b|currently live|where are you based|located in/,
+    // Anchored on asking WHERE. A bare /reside/ matched "Do you reside in
+    // one of the fifty United States?" — a Yes/No question — and offered
+    // it the city.
+    "location": /where do you (?:currently )?(?:reside|live)|currently reside and|place of residence|where are you based/,
     "current company": /current employer|present employer|who do you currently work/,
     "current title": /current role|current position|your job title/,
     "graduation year": /year of graduation|when did you graduate/,
@@ -129,9 +132,17 @@
     return bestRank < 99 ? best : -1;
   }
 
+  // A combobox is usually an <input role="combobox">, so it lands in this
+  // list and setValue() types straight into it — which is how "Richmond,
+  // VA 23221" ended up displayed in a Yes/No dropdown. Comboboxes belong
+  // to driveCombo(), which opens them and picks a real option; typing
+  // into one sets text the widget never accepted as a selection.
   const fillables = () => [...document.querySelectorAll("input, textarea")]
     .filter((el) => el.offsetParent !== null
       && !["hidden", "submit", "button", "file", "radio", "checkbox"].includes(el.type)
+      && el.getAttribute("role") !== "combobox"
+      && el.getAttribute("aria-haspopup") !== "listbox"
+      && !el.closest(".iti")
       && !el.value);
 
   // ------------------------------------------------------------------
