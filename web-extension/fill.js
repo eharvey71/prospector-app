@@ -342,8 +342,33 @@
   /** Ordinary value fields rendered as custom dropdowns (Country, State,
    *  and friends on Workday-style forms), which the native <select> pass
    *  can't see at all. */
+  // One line per dropdown, every run. A dropdown that fails silently is
+  // indistinguishable from one nothing tried to fill — the box just
+  // looks untouched either way — and guessing between those two from a
+  // screenshot wasted a long time on a Greenhouse Country field.
+  function reportCombos(values, filledKeys) {
+    const rows = [...document.querySelectorAll(
+      "[role='combobox'], button[aria-haspopup='listbox'], select")]
+      .map((el) => {
+        const label = (labelFor(el) || "").trim().replace(/\s+/g, " ");
+        const hidden = el.offsetParent === null;
+        const iti = !!el.closest(".iti");
+        const match = values.find(({ field, value }) =>
+          value && !filledKeys.has(fieldKey(field)) && labelMatches(field, label));
+        return {
+          label: label.slice(0, 50) || "(no label)",
+          tag: el.tagName.toLowerCase(),
+          skipped: hidden ? "hidden" : iti ? "inside .iti" : "",
+          matched: match ? match.field : "(no kit field)",
+          shows: comboDisplay(el) || "",
+        };
+      });
+    if (rows.length) console.table(rows);
+  }
+
   async function fillValueCombos(values, filledKeys) {
     let count = 0;
+    reportCombos(values, filledKeys);
     for (const el of visibleCombos()) {
       const label = labelFor(el);
       if (!norm(label)) continue;
