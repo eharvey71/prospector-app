@@ -295,7 +295,14 @@
     // a couple of levels up. This never matched on any Greenhouse form.
     const VALUE_SEL = "[class*='single-value'],[class*='singleValue'],"
       + "[class*='selected-value']";
+    // Walk up, but STOP as soon as the ancestor holds another control.
+    // querySelector searches a whole subtree, so two levels up it starts
+    // finding the neighbours' values: this read the phone widget's "+1"
+    // as the Country selection, and read one dropdown's "Yes" as
+    // another's — which then verified, and reported an empty field as
+    // filled. A value only counts if it belongs to THIS control.
     for (let n = el.parentElement, d = 0; n && d < 5; n = n.parentElement, d++) {
+      if (n.querySelectorAll("[role='combobox'],select,input[type='tel']").length > 1) break;
       const shown = n.querySelector(VALUE_SEL);
       if (shown?.textContent.trim()) return shown.textContent.trim();
     }
