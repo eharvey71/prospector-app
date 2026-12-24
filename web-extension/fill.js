@@ -364,6 +364,11 @@
         };
       });
     if (rows.length) console.table(rows);
+    // The kit itself. "(no kit field)" above means no entry HERE matched
+    // the label, and the only way to tell a matching bug from a missing
+    // value is to see what the kit actually carries.
+    console.log("[prospector] kit fields:",
+                values.map((v) => v.field).join(" | ") || "(empty)");
   }
 
   async function fillValueCombos(values, filledKeys) {
