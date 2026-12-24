@@ -282,6 +282,23 @@
   const mouse = (el, type) => el.dispatchEvent(
     new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
 
+  // react-select — which Greenhouse uses — commits a choice on POINTER
+  // events, not mouse ones. Sending only mousedown/mouseup/click opened
+  // its dropdowns and then silently failed to select anything from them.
+  // Verified on a live Greenhouse form: mouse events did nothing, the
+  // same sequence as PointerEvent set the value first try.
+  const press = (el) => {
+    for (const type of ["pointerdown", "pointerup"]) {
+      el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, view: window,
+        pointerId: 1, isPrimary: true, pointerType: "mouse",
+      }));
+    }
+    mouse(el, "mousedown");
+    mouse(el, "mouseup");
+    if (typeof el.click === "function") el.click();
+  };
+
   const visibleCombos = () => [...document.querySelectorAll(
     "[role='combobox'], button[aria-haspopup='listbox']")]
     .filter((el) => el.offsetParent !== null && !el.closest(".iti"));
@@ -323,8 +340,8 @@
   async function driveCombo(el, choose) {
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return "";
     if (comboDisplay(el)) return "";        // already answered — never overwrite
-    mouse(el, "mousedown"); mouse(el, "mouseup");
-    if (typeof el.click === "function") el.click();
+    el.focus?.();
+    press(el);
     await sleep(400);   // listbox options can render lazily
     // Options from THIS dropdown's listbox only. A global query for
     // [role=option] returns every listbox on the page — that page keeps
@@ -355,8 +372,7 @@
       return "";
     }
     const wanted = opts[i].textContent.trim();
-    mouse(opts[i], "mousedown"); mouse(opts[i], "mouseup");
-    if (typeof opts[i].click === "function") opts[i].click();
+    press(opts[i]);
     await sleep(250);
     let display = comboDisplay(el);
     if (display) return display;
