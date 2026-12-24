@@ -23,12 +23,19 @@
   // Demographic/legal and money labels never receive generic kit values.
   const SENSITIVE = /citizen|visa|sponsor|veteran|disab|gender|race|ethnic|hispanic|clearance|criminal/;
   const MONEY = /salary|compensation|pay\b|wage/;
+  // Labels asking for SOMEONE ELSE's details. "Full name" matched
+  // "...provide the full name of the employee" on a Skillsoft referral
+  // question and put the applicant's own name in it, which reads as a
+  // false referral claim. norm() has already turned "employee's" into
+  // "employee s", so patterns match that form.
+  const THIRD_PARTY = /referr|of the employee|their (?:full )?name|emergency contact|next of kin|supervisor s|manager s name|person who/;
 
   function labelMatches(field, label) {
     const f = fieldKey(field), l = norm(label);
     if (!f || !l) return false;
     if (SENSITIVE.test(l) && !SENSITIVE.test(f)) return false;
     if (MONEY.test(l) && !MONEY.test(f)) return false;
+    if (THIRD_PARTY.test(l) && !THIRD_PARTY.test(f)) return false;
     if (f === l) return true;
     const ft = f.split(" "), lt = l.split(" ");
     if (ft.every((t) => lt.includes(t))) {
