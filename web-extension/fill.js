@@ -436,6 +436,14 @@
     // styled visible one) and "filling" them invisibly.
     const firstVisible = (sel) => [...document.querySelectorAll(sel)]
       .find((e) => e.offsetParent !== null && !e.value) || null;
+    // Dropdowns go FIRST. A labelled dropdown is a more specific target
+    // than any text box that happens to match the same words, and the
+    // old order let one claim Country, mark the field used, and leave
+    // the Country dropdown the form actually requires empty. Going first
+    // also degrades the right way: a dropdown that fails adds nothing to
+    // filledKeys, so the text pass below still gets its turn.
+    count += await fillValueCombos(values, filledKeys);
+
     for (const { field, value } of values) {
       if (!value || /entered \(full text/.test(value) || field === "Resume") continue;
       const f = fieldKey(field);
@@ -461,10 +469,6 @@
         break;
       }
     }
-    // Custom dropdowns for ordinary fields (Country, State) — invisible
-    // to the native <select> pass above.
-    count += await fillValueCombos(values, filledKeys);
-
     // EEO questions reveal conditionally (answering Hispanic/Latino "No"
     // makes the race question appear, sometimes after a delay) — so fill
     // in ROUNDS: re-scan, fill what's new, wait for reveals to render.
