@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -305,6 +306,71 @@ def track_company(req: https_fn.CallableRequest) -> dict:
 # ---------------------------------------------------------------------------
 # Manual drafting: with auto_draft off, the UI requests each letter.
 # ---------------------------------------------------------------------------
+
+# Questions the model must never answer, whatever it is asked. The EEO
+# answers travel their own verified path from the profile to the form
+# (fill.js matches them by category with polarity checks), and a consent
+# or legal acknowledgment is the applicant's to give, not ours to guess.
+_NEVER_ANSWER = re.compile(
+    r"veteran|disab|gender|\brace\b|ethnic|hispanic|latino|citizen"
+    r"|sponsor|visa|clearance|criminal|convict|felony"
+    r"|i (?:agree|consent|certify|acknowledge)|terms and conditions"
+    r"|privacy policy|e-?verify|drug (?:test|screen)", re.I)
+
+
+@https_fn.on_call(timeout_sec=120, secrets=["ANTHROPIC_API_KEY"])
+def answer_form_fields(req: https_fn.CallableRequest) -> dict:
+    """Answer the form questions the extension could not match itself.
+
+    The extension fills what it can from the profile deterministically
+    and sends the labels left over. Everything is answered from stated
+    facts only; anything the facts don't cover comes back absent, and the
+    field stays blank. Demographic, legal and consent questions are
+    dropped here before the model sees them, because they already have a
+    verified path and a model must not be the one inventing them.
+    """
+    if req.auth is None:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.UNAUTHENTICATED, "sign in first")
+    data = req.data or {}
+    app_id = (data.get("app_id") or "").strip()
+    fields = [f for f in (data.get("fields") or []) if isinstance(f, str)]
+    if not app_id or not fields:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.INVALID_ARGUMENT,
+            "app_id and fields are required")
+
+    db = _db()
+    # The caller's own application, or nothing: app_id comes from the
+    # browser and must never be trusted to name someone else's.
+    app_snap = (db.collection("users").document(req.auth.uid)
+                .collection("applications").document(app_id).get())
+    if not app_snap.exists:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.NOT_FOUND, "application not found")
+    app_data = app_snap.to_dict() or {}
+
+    askable = [f for f in fields if not _NEVER_ANSWER.search(f)]
+    if not askable:
+        return {"answers": {}, "skipped": len(fields)}
+
+    from schemas import UserProfile
+    from drafting import answer_form_questions
+    user = db.collection("users").document(req.auth.uid).get().to_dict() or {}
+    posting = (db.collection("jobPostings")
+               .document(app_data.get("posting_id", "")).get().to_dict() or {})
+    try:
+        answers = answer_form_questions(
+            UserProfile.model_validate(user), posting, askable)
+    except Exception as exc:
+        _health_error("answer_form_fields", exc)
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.INTERNAL,
+            f"couldn't answer those fields ({type(exc).__name__})")
+    log.info("uid=%s app=%s answered %d/%d extension fields",
+             req.auth.uid, app_id, len(answers), len(fields))
+    return {"answers": answers, "skipped": len(fields) - len(askable)}
+
 
 @https_fn.on_call(timeout_sec=540, secrets=["ANTHROPIC_API_KEY"])
 def request_draft(req: https_fn.CallableRequest) -> dict:

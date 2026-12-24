@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Prospector Autofill",
-  "version": "0.5.8",
+  "version": "0.6.0",
   "description": "Fills job application forms with your prepared answers from Prospector, and sends any job page into the pipeline. Nothing is submitted automatically.",
   "permissions": [
     "storage",
@@ -35,5 +35,8 @@
       "all_frames": true,
       "run_at": "document_idle"
     }
+  ],
+  "host_permissions": [
+    "https://us-central1-job-engine-c8f9c.cloudfunctions.net/*"
   ]
 }

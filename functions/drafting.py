@@ -252,6 +252,61 @@ class _EscalationSuggestions(BaseModel):
     suggestions: list[_EscalationSuggestion] = Field(default_factory=list)
 
 
+MAX_QUESTIONS = 25
+
+
+def answer_form_questions(profile: UserProfile, posting: dict,
+                          questions: list[str]) -> dict[str, str]:
+    """Answer arbitrary application-form questions from profile facts.
+
+    Shared by the escalation sheet and by the browser extension, which
+    sends the labels it could not match deterministically. The contract
+    is the important part and is the same for both: answer ONLY from the
+    stated facts, and skip anything they do not cover. A blank field
+    costs the candidate a minute; an invented one is a false statement on
+    a job application.
+
+    EEO and consent questions are refused here on purpose even though the
+    profile holds those answers — they travel their own verified path, so
+    a model must never produce them.
+    """
+    questions = [q.strip() for q in questions if q and q.strip()][:MAX_QUESTIONS]
+    if not questions:
+        return {}
+    tri = (lambda v: "not stated" if v is None else ("Yes" if v else "No"))
+    listed = "\n".join(f"- {q}" for q in questions)
+    result = generate_structured(
+        f"""CANDIDATE FACTS (the only permitted sources):
+Name: {profile.name}. Location: {profile.location or "not stated"}.
+Work authorization: {profile.work_auth or "not stated"}.
+Salary target: {profile.salary_target or "not stated"}\
+ (for salary questions: {_salary_rule(profile)}).
+Open to relocation: {tri(profile.screeners.open_to_relocation)}.
+Willing to work in-person/onsite/hybrid: {tri(profile.screeners.onsite_ok)}.
+Skills: {", ".join(profile.skills)}.
+{_facts_block(profile)}
+
+JOB: {posting.get("title")} at {posting.get("company")}
+
+FORM QUESTIONS A HUMAN MUST ANSWER (from the application form):
+{listed}
+
+For each question the facts above can answer, produce a suggestion the
+candidate can copy into the form (short; for yes/no dropdowns just
+"Yes"/"No"). Copy the field text VERBATIM as the key. SKIP entirely:
+consent or legal acknowledgments, captchas, demographic/EEO questions,
+questions about interview or application history, and anything the facts
+don't cover — no suggestion is better than a guess.""",
+        _EscalationSuggestions,
+        system="You help a candidate finish a job application form by hand. "
+               "Suggest answers only from the stated facts.",
+        max_tokens=1500,
+        role="screening_answers",
+    )
+    return {s.field.strip(): s.suggestion.strip()
+            for s in result.suggestions if s.suggestion.strip()}
+
+
 def suggest_escalation_answers(db: firestore.Client, uid: str, app_id: str) -> None:
     """When a submission escalates, draft suggested answers for the exact
     questions the adapter couldn't answer (the fill sheet's needs_you
@@ -272,40 +327,8 @@ def suggest_escalation_answers(db: firestore.Client, uid: str, app_id: str) -> N
     profile = UserProfile.model_validate(user)
     posting = (db.collection("jobPostings")
                .document(app_data.get("posting_id", "")).get().to_dict() or {})
-    tri = (lambda v: "not stated" if v is None else ("Yes" if v else "No"))
-    questions = "\n".join(f"- {e.get('field')}" for e in needs)
-
-    result = generate_structured(
-        f"""CANDIDATE FACTS (the only permitted sources):
-Name: {profile.name}. Location: {profile.location or "not stated"}.
-Work authorization: {profile.work_auth or "not stated"}.
-Salary target: {profile.salary_target or "not stated"}\
- (for salary questions: {_salary_rule(profile)}).
-Open to relocation: {tri(profile.screeners.open_to_relocation)}.
-Willing to work in-person/onsite/hybrid: {tri(profile.screeners.onsite_ok)}.
-Skills: {", ".join(profile.skills)}.
-{_facts_block(profile)}
-
-JOB: {posting.get("title")} at {posting.get("company")}
-
-FORM QUESTIONS A HUMAN MUST ANSWER (from the application form):
-{questions}
-
-For each question the facts above can answer, produce a suggestion the
-candidate can copy into the form (short; for yes/no dropdowns just
-"Yes"/"No"). Copy the field text VERBATIM as the key. SKIP entirely:
-consent or legal acknowledgments, captchas, demographic/EEO questions,
-questions about interview or application history, and anything the facts
-don't cover — no suggestion is better than a guess.""",
-        _EscalationSuggestions,
-        system="You help a candidate finish a job application form by hand. "
-               "Suggest answers only from the stated facts.",
-        max_tokens=1500,
-        role="screening_answers",
-    )
-
-    by_field = {s.field.strip(): s.suggestion.strip()
-                for s in result.suggestions if s.suggestion.strip()}
+    by_field = answer_form_questions(
+        profile, posting, [e.get("field") for e in needs])
     for e in sheet:
         if e.get("status") != "filled" and e.get("field") in by_field:
             e["suggestion"] = by_field[e["field"]]

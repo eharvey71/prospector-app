@@ -22,6 +22,29 @@ async function setBadge() {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
+  if (msg.kind === "answer_fields") {
+    // Asked by fill.js for the labels no rule could match. The call runs
+    // HERE because a content script's fetch obeys the host page's CORS
+    // policy and a job site will refuse it; the service worker has
+    // host_permissions instead. The token is the user's own, passed in
+    // with the kit and never stored by this worker.
+    (async () => {
+      try {
+        const r = await fetch(
+          `https://us-central1-${msg.project}.cloudfunctions.net/answer_form_fields`,
+          { method: "POST",
+            headers: { "Content-Type": "application/json",
+                       "Authorization": `Bearer ${msg.idToken}` },
+            body: JSON.stringify({ data: { app_id: msg.appId, fields: msg.fields } }) });
+        if (!r.ok) { respond({ error: `HTTP ${r.status}` }); return; }
+        const body = await r.json();
+        respond({ answers: body?.result?.answers || {} });
+      } catch (e) {
+        respond({ error: e.message });
+      }
+    })();
+    return true;   // keep the channel open for the async respond
+  }
   if (msg.kind === "follow_me") {
     // The panel appeared on its own (domain matched the job); remember the
     // tab so it keeps appearing after the apply-now hop to another domain.

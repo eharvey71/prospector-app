@@ -458,7 +458,76 @@
       count++;
       filledKeys.add("eeo text " + cat);
     }
+
+    count += await askEngine(pending);
     return { count, filledKeys };
+  }
+
+  // ------------------------------------------------------------------
+  // Last resort: ask the engine about the questions no rule could match.
+  //
+  // Every pass above is deterministic — a field is filled because a rule
+  // says which profile value belongs in it. That covers the fields forms
+  // have in common and nothing else, so a form asking "Relevant
+  // certifications" or "Why do you want to work here?" came back blank
+  // however much the profile knew.
+  //
+  // The engine answers from stated facts only and omits whatever they do
+  // not cover, so an unanswerable question stays blank rather than being
+  // guessed at. Demographic, legal and consent questions are dropped
+  // server-side before the model sees them: those already have a
+  // verified path from the profile, and a model must never be the thing
+  // that invents one.
+  // ------------------------------------------------------------------
+  const ENGINE_MAX = 25;
+
+  async function askEngine(pending) {
+    if (!pending.idToken || !pending.appId || !pending.project) return 0;
+    const open = fillables().filter((el) => !el.value && norm(labelFor(el)));
+    if (!open.length) return 0;
+    // Longer labels first: a long question is the kind a rule cannot
+    // match and the model can, and the cap is small.
+    const byLabel = new Map();
+    for (const el of open) {
+      const label = labelFor(el).trim().replace(/\s+/g, " ");
+      if (label.length > 300 || byLabel.has(label)) continue;
+      byLabel.set(label, el);
+    }
+    const labels = [...byLabel.keys()]
+      .sort((a, b) => b.length - a.length).slice(0, ENGINE_MAX);
+    if (!labels.length) return 0;
+
+    // The fetch runs in the service worker, not here. A content script's
+    // fetch is bound by the HOST PAGE's CORS policy, so calling the
+    // function from this context is refused by the job site; the worker
+    // has host_permissions and is not.
+    let answers;
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        kind: "answer_fields", project: pending.project,
+        idToken: pending.idToken, appId: pending.appId, fields: labels,
+      });
+      if (!reply || reply.error) {
+        console.warn("[prospector] engine answers unavailable:",
+                     reply?.error || "no reply");
+        return 0;
+      }
+      answers = reply.answers || {};
+    } catch (e) {
+      // Offline, token expired, worker asleep. Everything filled above
+      // stands; this pass never blocks the form.
+      console.warn("[prospector] engine answers unavailable:", e.message);
+      return 0;
+    }
+
+    let n = 0;
+    for (const [label, value] of Object.entries(answers)) {
+      const el = byLabel.get(label);
+      if (!el || el.value || !value) continue;
+      setValue(el, value);
+      n++;
+    }
+    return n;
   }
 
   // ------------------------------------------------------------------

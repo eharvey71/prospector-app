@@ -597,8 +597,16 @@ export default function ReviewQueue() {
     const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const sheetFilled = sheet.filter((e) => e.status === "filled");
     const have = new Set(sheetFilled.map((e) => norm(e.field)));
+    // A short-lived ID token so the extension can ask the engine about
+    // the form fields it cannot match on its own. It is the user's own
+    // token, it expires in an hour, and it lives in chrome.storage.session
+    // (memory only, gone when the browser closes). The extension already
+    // holds the name, email, phone and EEO answers this would reach.
+    let idToken = "";
+    try { idToken = await user.getIdToken(); } catch { /* fill still works */ }
     const payload = {
       url: p.url, title: p.title, company: p.company,
+      appId: a.id, idToken, project: "job-engine-c8f9c",
       letter: a.letter?.text || "",
       resumeUrl,
       values: [
