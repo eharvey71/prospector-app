@@ -353,7 +353,8 @@
    *  forms render country/state/phone-type this way too. */
   async function driveCombo(el, choose) {
     if (el.disabled || el.getAttribute("aria-disabled") === "true") return "";
-    if (comboDisplay(el)) return "";        // already answered — never overwrite
+    const pre = comboDisplay(el);
+    if (pre) return "";                     // already answered — never overwrite
     openControl(el);
     await sleep(400);   // listbox options can render lazily
     // Options from THIS dropdown's listbox only. A global query for
@@ -379,6 +380,10 @@
     const opts = [...(scope || document).querySelectorAll("[role='option']")]
       .filter((o) => o.offsetParent !== null && !o.closest(".iti"));
     const i = opts.length ? choose(opts.map((o) => norm(o.textContent))) : -1;
+    console.log(`[prospector] driveCombo "${(labelFor(el) || "").trim().slice(0, 40)}"`,
+      { preDisplay: pre, scope: scope ? (scope.id || scope.className || "found") : "document",
+        options: opts.map((o) => o.textContent.trim()).slice(0, 6),
+        chosen: i, expanded: el.getAttribute("aria-expanded") });
     if (i < 0) {   // nothing safe to pick — close and move on
       el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       mouse(document.body, "mousedown");
@@ -388,6 +393,8 @@
     chooseOption(opts[i]);
     await sleep(250);
     let display = comboDisplay(el);
+    console.log(`[prospector]   chose ${JSON.stringify(wanted)} -> `
+      + `shows ${JSON.stringify(display)}`);
     if (display) return display;
 
     // Clicking the option does nothing on some widgets — Greenhouse's
