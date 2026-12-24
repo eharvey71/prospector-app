@@ -75,3 +75,27 @@ Backlog lives in BACKLOG.md — this file is invariants only.
   not a retry.
 - The extension panel lives in a shadow root. A page's CSS reaches a
   plain injected div and wrecks it.
+- Greenhouse's form is react-select (classNamePrefix "select"), and it
+  only yields to exact handling, each point found the hard way:
+  - It commits on POINTER events. Open a control with pointerdown +
+    mousedown + mouseup + click and NO pointerup (pointerup toggles it
+    shut); choose an option with pointerdown + pointerup + click. Do not
+    merge the two sequences.
+  - Every required dropdown has a hidden <input required
+    aria-hidden="true"> beside it, carrying the dropdown's label.
+    fillables() must skip it or answers vanish into it.
+  - The input's own class is "select__input", so el.closest(
+    "[class*='select']") returns the input itself. Walk up from the
+    parent.
+  - Hundreds of [role=option] nodes are alive at once. Scope option
+    queries to the control's own listbox and value reads to the control
+    itself; a document-wide query finds a neighbour's.
+- The engine answers questions, not controls: a Yes/No dropdown gets
+  "Yes, I reside in ..." back. pickAnswerOption() takes the leading
+  yes/no. Answers are matched to fields by normalised label, since the
+  label rarely comes back byte-identical.
+- When the extension misbehaves, switch the page console to Verbose:
+  driveCombo and the engine pass log each step at debug level. Test a
+  suspected interaction with a throwaway console script on the live form
+  before changing fill.js — the one that found the pointer-event fix
+  took a minute; guessing took a dozen commits.

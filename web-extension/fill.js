@@ -388,7 +388,7 @@
     const opts = [...(scope || document).querySelectorAll("[role='option']")]
       .filter((o) => o.offsetParent !== null && !o.closest(".iti"));
     const i = opts.length ? choose(opts.map((o) => norm(o.textContent))) : -1;
-    console.log(`[prospector] driveCombo "${(labelFor(el) || "").trim().slice(0, 40)}"`,
+    console.debug(`[prospector] driveCombo "${(labelFor(el) || "").trim().slice(0, 40)}"`,
       { preDisplay: pre, scope: scope ? (scope.id || scope.className || "found") : "document",
         options: opts.map((o) => o.textContent.trim()).slice(0, 6),
         chosen: i, expanded: el.getAttribute("aria-expanded") });
@@ -401,7 +401,7 @@
     chooseOption(opts[i]);
     await sleep(250);
     let display = comboDisplay(el);
-    console.log(`[prospector]   chose ${JSON.stringify(wanted)} -> `
+    console.debug(`[prospector]   chose ${JSON.stringify(wanted)} -> `
       + `shows ${JSON.stringify(display)}`);
     // A control may show only part of what was chosen: the phone-country
     // widget shows "+1" for "United States +1". That is a committed
@@ -464,48 +464,8 @@
   /** Ordinary value fields rendered as custom dropdowns (Country, State,
    *  and friends on Workday-style forms), which the native <select> pass
    *  can't see at all. */
-  // One line per dropdown, every run. A dropdown that fails silently is
-  // indistinguishable from one nothing tried to fill — the box just
-  // looks untouched either way — and guessing between those two from a
-  // screenshot wasted a long time on a Greenhouse Country field.
-  function reportCombos(values, filledKeys) {
-    const rows = [...document.querySelectorAll(
-      "[role='combobox'], button[aria-haspopup='listbox'], select")]
-      .map((el) => {
-        const label = (labelFor(el) || "").trim().replace(/\s+/g, " ");
-        const hidden = el.offsetParent === null;
-        const iti = !!el.closest(".iti");
-        const match = values.find(({ field, value }) =>
-          value && !filledKeys.has(fieldKey(field)) && labelMatches(field, label));
-        // "(no kit field)" conflates three different failures. Split them:
-        // byLabel ignores value and filledKeys, so a field that appears
-        // here but not in `matched` was rejected for one of those two.
-        const byLabel = values.filter((v) => labelMatches(v.field, label));
-        const why = match ? "" : byLabel.map((v) => !v.value
-          ? `${v.field}: empty value`
-          : filledKeys.has(fieldKey(v.field))
-            ? `${v.field}: already filled earlier`
-            : `${v.field}: ???`).join("; ") || "no field matches this label";
-        return {
-          label: label.slice(0, 50) || "(no label)",
-          tag: el.tagName.toLowerCase(),
-          skipped: hidden ? "hidden" : iti ? "inside .iti" : "",
-          matched: match ? match.field : "(no kit field)",
-          why,
-          shows: comboDisplay(el) || "",
-        };
-      });
-    if (rows.length) console.table(rows);
-    // The kit itself. "(no kit field)" above means no entry HERE matched
-    // the label, and the only way to tell a matching bug from a missing
-    // value is to see what the kit actually carries.
-    console.log("[prospector] kit fields:",
-                values.map((v) => v.field).join(" | ") || "(empty)");
-  }
-
   async function fillValueCombos(values, filledKeys) {
     let count = 0;
-    reportCombos(values, filledKeys);
     for (const el of visibleCombos()) {
       const label = labelFor(el);
       if (!norm(label)) continue;
@@ -783,7 +743,7 @@
     // Plain text, not an object: the console collapses an object and the
     // unanswered list is the whole point of this line.
     const unanswered = labels.filter((l) => !(l in answers));
-    console.log(`[prospector] engine: asked ${labels.length}, `
+    console.debug(`[prospector] engine: asked ${labels.length}, `
       + `answered ${Object.keys(answers).length}, filled ${n}`
       + (unanswered.length
           ? `\n  unanswered: ${unanswered.map((l) => l.slice(0, 60)).join(" // ")}`
