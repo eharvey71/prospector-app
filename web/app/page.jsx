@@ -242,72 +242,37 @@ function ScreenshotLinks({ paths }) {
 // Engine health strip: last crawl, today's LLM usage, recent pipeline
 // errors. Turns "why is my queue empty" from a debugging session into a
 // glance. Amber = something deserves attention.
-function HealthStrip() {
-  const [h, setH] = useState(null);
+// When the engine last looked for jobs. The other figures that used to sit
+// here (the funnel counts, postings per crawl, AI usage, pipeline errors)
+// are on the Stats page; this page keeps only what answers "is anything
+// new coming?". A failed or overdue crawl still shows here, because a
+// time that reads "9h ago" without saying it should have run is a
+// half-truth.
+function LastCrawl() {
+  const [crawl, setCrawl] = useState(undefined);
   useEffect(() => {
-    (async () => {
-      const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-      // Settled, not all: spend (health/llm*) is admin-only, so a
-      // non-admin is DENIED that one document. Promise.all would reject
-      // on it and take the crawl and error status down with it — the
-      // parts every user needs to see.
-      const read = (id) => getDoc(doc(db, "health", id))
-        .then((s) => (s.exists() ? s.data() : null))
-        .catch(() => null);
-      const [crawl, llm, errors] = await Promise.all([
-        read("crawl"), read(`llm_${day}`), read("errors"),
-      ]);
-      setH({ crawl, llm, errors });
-    })().catch(() => {});
+    getDoc(doc(db, "health", "crawl"))
+      .then((s) => setCrawl(s.exists() ? s.data() : null))
+      .catch(() => setCrawl(null));
   }, []);
-  if (!h) return null;
+  if (crawl === undefined) return null;
 
-  const ts = (v) => v && new Date(v.seconds ? v.seconds * 1000 : v);
-  const ago = (d) => {
-    if (!d) return null;
-    const mins = Math.round((Date.now() - d.getTime()) / 60000);
-    return mins < 60 ? `${mins}m ago` : mins < 60 * 48
-      ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
-  };
-
-  const crawlAt = ts(h.crawl?.lastRunAt);
-  const crawlStale = !crawlAt || (Date.now() - crawlAt.getTime()) > 8 * 3600e3;
-  const crawlBad = h.crawl && h.crawl.ok === false;
-  const errAt = ts(h.errors?.lastErrorAt);
-  const errRecent = errAt && (Date.now() - errAt.getTime()) < 24 * 3600e3;
-  const kTok = ((h.llm?.input_tokens || 0) + (h.llm?.output_tokens || 0)) / 1000;
+  const v = crawl?.lastRunAt;
+  const at = v && new Date(v.seconds ? v.seconds * 1000 : v);
+  const mins = at ? Math.round((Date.now() - at.getTime()) / 60000) : null;
+  const when = mins == null ? "never"
+    : mins < 60 ? `${mins}m ago`
+    : mins < 60 * 48 ? `${Math.round(mins / 60)}h ago`
+    : `${Math.round(mins / 1440)}d ago`;
+  const failed = crawl?.ok === false;
+  const overdue = !failed && at && mins > 8 * 60;
 
   return (
-    <p className="funnel" style={{ marginTop: -12 }}>
-      <span style={{ color: crawlBad || crawlStale ? "var(--warn)" : undefined }}
-            title={crawlBad ? h.crawl?.error : undefined}>
-        crawl {crawlAt ? `${ago(crawlAt)}` : "never"}
-        {h.crawl?.ok === true && ` · ${h.crawl.postings} postings`}
-        {crawlBad && " · FAILED"}
-        {!crawlBad && crawlStale && crawlAt && " · overdue"}
-      </span>
-      {/* Spend is admin-only, so h.llm is null for everyone else. Hide the
-          segment rather than render "0 calls · 0k tokens", which reads as
-          "the engine did nothing today". */}
-      {h.llm && (
-        <>
-          {" | "}
-          <span title="LLM usage today (all users)">
-            LLM today: {h.llm.calls || 0} calls · {Math.round(kTok)}k tokens
-            {(h.llm.errors || 0) > 0 && (
-              <span style={{ color: "var(--warn)" }}
-                    title={h.llm.lastError || "no error text recorded"}>
-                {" "}· {h.llm.errors} failed — hover for the latest
-              </span>
-            )}
-          </span>
-        </>
-      )}
-      {errRecent && (
-        <span style={{ color: "var(--warn)" }} title={h.errors?.lastError}>
-          {" | "}pipeline errors in last 24h — hover for the latest
-        </span>
-      )}
+    <p className={`lastcrawl${failed || overdue || !at ? " late" : ""}`}
+       title={failed ? crawl?.error : undefined}>
+      Last crawl {when}
+      {failed && " · failed"}
+      {overdue && " · overdue"}
     </p>
   );
 }
@@ -355,7 +320,6 @@ export default function ReviewQueue() {
   const tabChosen = useRef(false);   // stop auto-selection once the user
                                      // clicks (or once we've picked)
   const [queryError, setQueryError] = useState("");
-  const [funnel, setFunnel] = useState(null);
   const [openId, setOpenId] = useState(null);   // one expanded row at a time
   const [userDoc, setUserDoc] = useState(null);
 
@@ -369,9 +333,6 @@ export default function ReviewQueue() {
       const t = d.preferences?.min_match_score;
       if (typeof t === "number") setThreshold(t);
     });
-    return onSnapshot(doc(db, "users", user.uid, "stats", "funnel"),
-      (snap) => setFunnel(snap.exists() ? snap.data() : null),
-      () => {});
   }, [user]);
 
   useEffect(() => {
@@ -828,14 +789,7 @@ export default function ReviewQueue() {
             </div>
           : <p className="hint" style={{ marginBottom: 10 }}>{addStatus}</p>
       )}
-      {funnel && (
-        <p className="funnel"
-           title="Where crawled jobs went: seen = evaluated for you; filtered = didn't resemble your titles/skills; scored = rated; matched = cleared your bar">
-          {funnel.seen || 0} seen · {funnel.prefiltered || 0} filtered out ·{" "}
-          {funnel.scored || 0} scored · {funnel.matched || 0} matched
-        </p>
-      )}
-      <HealthStrip />
+      <LastCrawl />
 
       <div className="tabs">
         {TABS.map((t) => (

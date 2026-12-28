@@ -127,6 +127,7 @@ export function Busy({ label }) {
 
 const PAGES = [
   { href: "/", title: "Queue" },
+  { href: "/stats", title: "Stats" },
   { href: "/profile", title: "Profile" },
   { href: "/settings", title: "Settings" },
   { href: "/extension", title: "Extension" },
@@ -136,6 +137,7 @@ const PAGES = [
 // on a 24-grid with currentColor so the active tab tints them.
 const ICONS = {
   "/": "M4 6h16M4 12h16M4 18h10",                                  // list
+  "/stats": "M5 20v-8M12 20V5M19 20v-11M3 20h18",                  // bars
   "/profile": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c0-3.3 3.6-6 8-6s8 2.7 8 6",
   "/settings": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM12 2v3M12 19v3M4.2 4.2l2.1 2.1"
                + "M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",

@@ -42,6 +42,17 @@ browser, with every field prepared by the extension.
 - Thinking stays OFF in the anthropic provider. Thinking tokens come out
   of max_tokens, and every prompt here is sized without them — with it on,
   a 1200-token cover letter came back cut off mid-sentence.
+- Every figure on the Stats page is arithmetic over stored documents
+  (functions/user_stats.py). The coach (functions/coach.py) is a model
+  that READS those figures and writes advice; it is never the source of
+  one. A recommendation quoting a number that is not in the metrics is
+  dropped, and gap themes are counted here from the model's grouping,
+  not by the model. Never relax either check, and never let the page
+  say "written by AI" over text that came from the fallback rules.
+- Every route that puts a job into MATCHED stamps queuedAt
+  (matching.py QUEUED_AT). The queue page's 24-hour counter and the
+  Stats page both count from it. A new route that forgets the stamp
+  goes silently uncounted.
 - letter_guard.py and posting_text.py import no Firestore and no httpx,
   on purpose: the test suite runs on pytest and pydantic alone. Keep new
   rule-shaped logic there rather than inside urljob.py or drafting.py.
@@ -53,7 +64,7 @@ override the globals for one role alone. Spend is recorded per role and
 per model per day under health/, which is what any model change should be
 judged on. Roles: matching, drafting, critique, screening_answers,
 synonyms, metro, discovery, track, suggest, extract, resume,
-resume_tailor, judge, agent.
+resume_tailor, judge, agent, coach.
 
 ## Commits
 Commits are the code owner's. Author and committer are

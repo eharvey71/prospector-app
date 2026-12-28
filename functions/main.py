@@ -318,6 +318,69 @@ _NEVER_ANSWER = re.compile(
     r"|privacy policy|e-?verify|drug (?:test|screen)", re.I)
 
 
+# The Stats page. Only the fields the figures are built from: a user can
+# have thousands of applications, most of them turned away by the score
+# gate, and the letters and screening answers on them are not needed here.
+_STATS_FIELDS = [
+    "state", "user_added", "rejection_reason", "queuedAt", "updatedAt",
+    "state_history", "stateHistory",
+    "match.score", "match.rubric", "match.red_flags",
+    "letter.version", "letter.critique_passed",
+]
+STATS_TTL_HOURS = 12      # opening the page recomputes if older than this
+STATS_MIN_MINUTES = 10    # the Refresh button cannot recompute more often
+
+
+@https_fn.on_call(timeout_sec=300, secrets=["ANTHROPIC_API_KEY"])
+def refresh_stats(req: https_fn.CallableRequest) -> dict:
+    """Recompute the caller's Stats page into users/{uid}/stats/insights.
+
+    The numbers are arithmetic over the user's own applications
+    (user_stats). A model then reads them and writes the advice (coach);
+    if it is unavailable the advice comes from plain rules instead, and
+    the page says which it is showing. The result is stored, so the page
+    reads one document and a model is paid for at most once per refresh.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    import coach
+    import user_stats
+
+    if req.auth is None:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.UNAUTHENTICATED, "sign in first")
+    uid = req.auth.uid
+    force = bool((req.data or {}).get("force"))
+    db = _db()
+    user_ref = db.collection("users").document(uid)
+    ref = user_ref.collection("stats").document("insights")
+    now = datetime.now(timezone.utc)
+
+    snap = ref.get()
+    if snap.exists:
+        last = (snap.to_dict() or {}).get("computedAt")
+        current = (snap.to_dict() or {}).get("version") == user_stats.VERSION
+        floor = (timedelta(minutes=STATS_MIN_MINUTES) if force
+                 else timedelta(hours=STATS_TTL_HOURS))
+        if last and current and now - last < floor:
+            return {"refreshed": False}
+
+    profile = user_ref.get().to_dict() or {}
+    bar = int((profile.get("preferences") or {}).get("min_match_score") or 70)
+    funnel = user_ref.collection("stats").document("funnel").get().to_dict() or {}
+    apps = [{**(d.to_dict() or {}), "id": d.id}
+            for d in user_ref.collection("applications")
+            .select(_STATS_FIELDS).stream()]
+
+    metrics, private = user_stats.compute(apps, funnel, bar, now)
+    coaching = coach.advise(metrics, private, profile)
+    ref.set({"computedAt": now, "version": user_stats.VERSION,
+             "applications": len(apps), "metrics": metrics,
+             "coaching": coaching})
+    log.info("stats uid=%s apps=%d coach=%s", uid, len(apps), coaching["source"])
+    return {"refreshed": True}
+
+
 @https_fn.on_call(timeout_sec=120, secrets=["ANTHROPIC_API_KEY"])
 def answer_form_fields(req: https_fn.CallableRequest) -> dict:
     """Answer the form questions the extension could not match itself.
