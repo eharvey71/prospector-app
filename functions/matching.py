@@ -59,6 +59,15 @@ general preference for experience is a "concern", not a blocker."""
 RUBRIC_WEIGHTS = {"skills": 35, "seniority": 25, "domain": 30,
                   "logistics": 10}
 
+# When a job ENTERED the user's queue. Stamped on every route in — a crawl
+# match, a URL the user or an admin added, and a job re-added after being
+# rejected — and on nothing else, so the queue page can count "new in the
+# last 24 hours" with one query. A job the user un-skips or retries is not
+# new and goes through the client, which cannot write this field. Anyone
+# adding another way into MATCHED must stamp it too, or that route's jobs
+# silently go uncounted.
+QUEUED_AT = "queuedAt"
+
 
 class MatchAssessment(BaseModel):
     """What the LLM emits; code turns it into a MatchResult."""
@@ -188,7 +197,8 @@ def match_posting_for_user(
             note = f"user-added; scoring unavailable ({type(exc).__name__})"
             extra = {}
         advance(db, uid, app_id, AppState.DISCOVERED, AppState.MATCHED,
-                note=note, extra_fields=extra)
+                note=note,
+                extra_fields={**extra, QUEUED_AT: datetime.now(timezone.utc)})
         _bump(db, uid, scored=1, matched=1)
         log.info("uid=%s posting=%s -> matched (%s)", uid, posting_id, note)
         return
@@ -222,6 +232,8 @@ def match_posting_for_user(
     # it. Without updatedAt at creation, score-gate rejections never
     # appeared in the Done tab (transitions set it, creation didn't).
     doc["updatedAt"] = datetime.now(timezone.utc)
+    if passed:
+        doc[QUEUED_AT] = doc["updatedAt"]
     try:
         # create(), not set(): add_job_url's forced match and the
         # on_posting_written fan-out both score the same posting for the
@@ -247,6 +259,7 @@ def _revive_if_terminal(app_ref, current: dict) -> None:
         "state": AppState.MATCHED.value,
         "user_added": True,
         "updatedAt": now,
+        QUEUED_AT: now,
         "stateHistory": firestore.ArrayUnion([{
             "state": AppState.MATCHED.value, "ts": now,
             "note": f"revived from {state} — user re-added by URL",

@@ -22,6 +22,26 @@ const ANSWER_LABELS = {
 
 const RUBRIC_ORDER = ["skills", "seniority", "domain", "logistics"];
 
+// "New in the last 24 hours" — the big number at the top of the queue.
+const DAY_MS = 24 * 3600 * 1000;
+// Firestore Timestamps, and the ISO strings the engine writes into
+// state_history, both come through here.
+const toMs = (v) => (!v ? 0 : v.seconds ? v.seconds * 1000 : Date.parse(v) || 0);
+
+// When this job entered the queue. The engine stamps queuedAt on every
+// route in. Applications created before that stamp existed have only
+// their history, so for those the latest "matched" event stands in —
+// except the ones the user caused by un-skipping or retrying, which put
+// an old job back in Matches without making it a new one.
+function enteredQueueMs(a) {
+  if (a.queuedAt) return toMs(a.queuedAt);
+  const entries = [...(a.state_history || []), ...(a.stateHistory || [])]
+    .filter((e) => e.state === "matched"
+      && !/^(un-skipped|retry drafting)/i.test(e.note || ""))
+    .map((e) => toMs(e.ts));
+  return entries.length ? Math.max(...entries) : 0;
+}
+
 const tierOf = (score, threshold) =>
   score >= 85 ? { label: "Strong", cls: "ok" }
   : score >= threshold ? { label: "Good", cls: "accent" }
@@ -325,6 +345,8 @@ export default function ReviewQueue() {
   const [matches, setMatches] = useState([]);
   const [inflight, setInflight] = useState([]);
   const [done, setDone] = useState([]);
+  const [stamped, setStamped] = useState([]);       // [{ id, ms }] with queuedAt
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [postings, setPostings] = useState({});
   const [draftingIds, setDraftingIds] = useState([]);
   const [skippingId, setSkippingId] = useState(null); // row showing skip reasons
@@ -388,8 +410,25 @@ export default function ReviewQueue() {
           .sort((a, b) => t(b.updatedAt) - t(a.updatedAt)));
       },
       onErr("Done"));
-    return () => { unsub1(); unsub2(); unsub3(); unsub4(); unsub5(); };
+    // Every job that entered the queue recently, whatever has happened to
+    // it since. Its own query, not a tally of the lists above: Done is
+    // capped at 200 and mostly holds jobs the engine rejected, so a job
+    // added this morning and already skipped or submitted would fall off
+    // the end of it and out of the count.
+    const unsub6 = onSnapshot(
+      query(base, where("queuedAt", ">=", new Date(Date.now() - DAY_MS))),
+      (snap) => setStamped(snap.docs.map((d) => (
+        { id: d.id, ms: toMs(d.data().queuedAt) }))),
+      onErr("New jobs"));
+    return () => { unsub1(); unsub2(); unsub3(); unsub4(); unsub5(); unsub6(); };
   }, [user]);
+
+  // The 24-hour window moves. Without a tick, a page left open overnight
+  // would still be counting yesterday morning's jobs as new.
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     [...matches, ...apps, ...escalated, ...inflight, ...done].forEach(async (m) => {
@@ -654,6 +693,16 @@ export default function ReviewQueue() {
   if (user === undefined) return null;   // wait for auth, don't flash
   if (!user) return <SignIn />;
 
+  // Jobs that entered the queue in the last 24 hours, each counted once.
+  // Stamped ones come from their own query; anything on screen that
+  // predates the stamp is dated from its history instead.
+  const since = nowMs - DAY_MS;
+  const newIds = new Set(stamped.filter((x) => x.ms >= since).map((x) => x.id));
+  for (const a of [...matches, ...apps, ...escalated, ...inflight, ...done]) {
+    if (!a.queuedAt && enteredQueueMs(a) >= since) newIds.add(a.id);
+  }
+  const newCount = newIds.size;
+
   // Pipeline order: a job moves left to right through these tabs.
   const TABS = [
     { key: "matches", label: "Matches", count: matches.length, urgent: true,
@@ -743,6 +792,18 @@ export default function ReviewQueue() {
           )}
         </div>
       )}
+
+      {/* The first thing on the page, and the biggest: how many jobs
+          arrived since this time yesterday, from any source. Quiet when
+          it is zero so that a real number is never ignored. */}
+      <div className={`newjobs${newCount ? "" : " none"}`} role="status"
+           title="Every job that entered your queue in the last 24 hours: found by a crawl, added by you, or added for you by an admin. Jobs you have already handled still count.">
+        <span className="n">{newCount}</span>
+        <span className="l">
+          new {newCount === 1 ? "job" : "jobs"} in your queue
+          <small>added in the last 24 hours</small>
+        </span>
+      </div>
 
       <div className="addbar">
         <input

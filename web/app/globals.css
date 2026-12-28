@@ -96,6 +96,33 @@ input[type="checkbox"] { width: auto; }
 .addbar input { flex: 1; }
 .funnel { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; }
 
+/* New-in-24-hours counter. Deliberately the loudest thing on the queue
+   page: a solid block in a colour the blue nav above it does not use.
+   The green is darker than --ok so white text on it passes contrast at
+   label size, not only at the size of the numeral. */
+.newjobs {
+  display: flex; align-items: center; gap: 16px;
+  margin: 0 0 16px; padding: 14px 22px;
+  background: #1f7a4a; color: #fff;
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.newjobs .n {
+  font-size: 64px; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: -1px;
+}
+.newjobs .l { font-size: 18px; font-weight: 700; line-height: 1.25; }
+.newjobs .l small {
+  display: block; font-size: 13px; font-weight: 500; opacity: .9; margin-top: 2px;
+}
+/* Nothing new: still there, so its absence is never a question, but it
+   steps back so that a real number is the thing that catches the eye. */
+.newjobs.none {
+  background: var(--panel); color: var(--muted);
+  border: 1px solid var(--border); box-shadow: none;
+}
+.newjobs.none .n { font-size: 40px; font-weight: 700; }
+.newjobs.none .l { font-size: 15px; font-weight: 600; }
+
 /* ---------- tabs ---------- */
 .tabs {
   display: flex; gap: 2px; flex-wrap: wrap;
@@ -289,6 +316,9 @@ details.panel.tint-amber  { border-left: 4px solid var(--warn); }
 .tabbar { display: none; }
 
 @media (max-width: 640px) {
+  .newjobs { padding: 12px 16px; gap: 12px; }
+  .newjobs .n { font-size: 52px; }
+  .newjobs .l { font-size: 16px; }
   .container { padding: 12px 14px 86px; }   /* room for the bar */
   h1 { font-size: 18px; }
 
