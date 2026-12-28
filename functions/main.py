@@ -333,7 +333,8 @@ STATS_MIN_MINUTES = 10    # the Refresh button cannot recompute more often
 
 @https_fn.on_call(timeout_sec=300, secrets=["ANTHROPIC_API_KEY"])
 def refresh_stats(req: https_fn.CallableRequest) -> dict:
-    """Recompute the caller's Stats page into users/{uid}/stats/insights.
+    """Recompute a Stats page into users/{uid}/stats/insights: the
+    caller's own, or for an admin, the user named in `uid`.
 
     The numbers are arithmetic over the user's own applications
     (user_stats). A model then reads them and writes the advice (coach);
@@ -349,10 +350,23 @@ def refresh_stats(req: https_fn.CallableRequest) -> dict:
     if req.auth is None:
         raise https_fn.HttpsError(
             https_fn.FunctionsErrorCode.UNAUTHENTICATED, "sign in first")
-    uid = req.auth.uid
+    # An admin may build another user's stats, to look at their page. The
+    # claim is checked here; a non-admin naming someone else is rejected,
+    # and Firestore rules separately keep them from reading the result.
+    uid = ((req.data or {}).get("uid") or "").strip() or req.auth.uid
+    if uid != req.auth.uid and not (req.auth.token or {}).get("admin"):
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.PERMISSION_DENIED,
+            "only an admin can view another user's stats")
     force = bool((req.data or {}).get("force"))
     db = _db()
     user_ref = db.collection("users").document(uid)
+    user_snap = user_ref.get()
+    # A user's own account may have no profile document yet; that is an
+    # empty page, not an error. A uid an admin typed that matches nobody is.
+    if uid != req.auth.uid and not user_snap.exists:
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.NOT_FOUND, "no such user")
     ref = user_ref.collection("stats").document("insights")
     now = datetime.now(timezone.utc)
 
@@ -365,7 +379,7 @@ def refresh_stats(req: https_fn.CallableRequest) -> dict:
         if last and current and now - last < floor:
             return {"refreshed": False}
 
-    profile = user_ref.get().to_dict() or {}
+    profile = user_snap.to_dict() or {}
     bar = int((profile.get("preferences") or {}).get("min_match_score") or 70)
     funnel = user_ref.collection("stats").document("funnel").get().to_dict() or {}
     apps = [{**(d.to_dict() or {}), "id": d.id}

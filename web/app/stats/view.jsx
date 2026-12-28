@@ -363,12 +363,22 @@ function EnginePanel({ engine, health }) {
   );
 }
 
-export function StatsView({ data, health, busy, onRefresh, error }) {
+// `viewing` is set when an admin is looking at someone else's page: a
+// banner says whose it is, and the "Open Settings" style links are left
+// out, because they would open the ADMIN's settings, not that user's.
+export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
   const m = data?.metrics;
   const c = data?.coaching;
   const computedAt = toDate(data?.computedAt);
 
   const header = (
+    <>
+    {viewing && (
+      <div className="st-viewing" role="status">
+        <b>Admin view.</b> These are the stats for {viewing}, as they see
+        them. The advice is written to them. <Link href="/stats">Back to yours</Link>
+      </div>
+    )}
     <div className="st-head">
       <h1>Stats</h1>
       <span className="st-updated">
@@ -378,6 +388,7 @@ export function StatsView({ data, health, busy, onRefresh, error }) {
         <button className="btn" disabled={busy} onClick={onRefresh}>Refresh</button>
       )}
     </div>
+    </>
   );
 
   if (!m) {
@@ -427,7 +438,8 @@ export function StatsView({ data, health, busy, onRefresh, error }) {
               <p className="st-ev">{r.evidence}</p>
               <p className="st-act">
                 {r.action}{" "}
-                {LINKS[r.link] && <Link href={LINKS[r.link][0]}>{LINKS[r.link][1]} →</Link>}
+                {!viewing && LINKS[r.link]
+                  && <Link href={LINKS[r.link][0]}>{LINKS[r.link][1]} →</Link>}
               </p>
             </li>
           ))}
@@ -557,7 +569,8 @@ export function StatsView({ data, health, busy, onRefresh, error }) {
             {w.tone !== "none" && (
               <p className="st-callout">
                 <ToneChip tone={w.tone} label={w.tone === "fix" ? "Going stale" : "Some aging"} />
-                {" "}Postings close. <Link href="/">Open your queue →</Link>
+                {" "}Postings close.{" "}
+              {!viewing && <Link href="/">Open your queue →</Link>}
               </p>
             )}
           </Panel>

@@ -4,6 +4,7 @@
 // replacing, each user's own watchlist. Visible only to accounts with
 // the admin custom claim (scripts/set_admin.py).
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import {
@@ -279,6 +280,12 @@ export default function AdminPage() {
               <div key={u.uid} className="subcard">
                 <strong>{u.name}</strong>{" "}
                 <span style={{ color: T.muted, fontSize: 13 }}>{u.email}</span>
+                {/* Their Stats page, exactly as they see it. */}
+                <Link href={`/stats?uid=${u.uid}`} className="btn"
+                      style={{ marginLeft: 10, padding: "3px 10px", fontSize: 12.5,
+                               textDecoration: "none", borderRadius: 6 }}>
+                  View stats
+                </Link>
                 {!s ? (
                   <p className="hint">counting…</p>
                 ) : (
