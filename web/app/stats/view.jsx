@@ -304,6 +304,80 @@ function WeeklyChart({ weekly }) {
   );
 }
 
+// A rebuild reads every application and then waits on a model. That is
+// long enough that small gray text reads as "nothing is happening", so
+// the page says so loudly: what step the engine is on, and for how long.
+//
+// The step is real. refresh_stats writes `building.stage` into the stats
+// document as it goes and the page is already listening to it. Before the
+// first of those arrives the function is still starting, and the page
+// says that instead of pretending to be further along.
+const BUILD_STALE_MS = 5 * 60 * 1000;   // functions/main.py STATS_BUILD_MINUTES
+const STEPS = [
+  ["starting", "Starting up"],
+  ["reading", "Reading your job history and running the numbers"],
+  ["advising", "Asking the AI what to do next"],
+];
+
+export function buildInFlight(data) {
+  const at = toDate(data?.building?.startedAt);
+  return at && Date.now() - at.getTime() < BUILD_STALE_MS ? data.building : null;
+}
+
+function useElapsed(active, since) {
+  const [now, setNow] = useState(() => Date.now());
+  const started = useRef(null);
+  if (active && started.current == null) started.current = since || Date.now();
+  if (!active) started.current = null;
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  const secs = active ? Math.max(0, Math.floor((now - started.current) / 1000)) : 0;
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+function Working({ stage, elapsed, first, viewing }) {
+  const at = Math.max(0, STEPS.findIndex(([k]) => k === stage));
+  return (
+    <section className="st-working" role="status" aria-live="polite">
+      <div className="st-working-head">
+        <span className="spinner st-working-spin" aria-hidden="true" />
+        <div>
+          <h2>{first ? "Building" : "Rebuilding"} {viewing ? "these" : "your"} stats</h2>
+          <p>Working for <b className="st-clock">{elapsed}</b>. This can take a little while.</p>
+        </div>
+      </div>
+      <ol className="st-steps">
+        {STEPS.map(([key, text], i) => (
+          <li key={key} className={i < at ? "done" : i === at ? "now" : "todo"}>
+            <span className="st-step-mark" aria-hidden="true">
+              {i < at ? (
+                <svg viewBox="0 0 24 24" width="18" height="18">
+                  <circle cx="12" cy="12" r="10" fill="currentColor" />
+                  <path d="M7 12.5l3.5 3.5L17 9" stroke="#fff" strokeWidth="2.4"
+                        fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ) : i === at ? <span className="spinner" /> : <span className="st-step-dot" />}
+            </span>
+            {text}
+            <span className="st-sr">
+              {i < at ? " (done)" : i === at ? " (in progress)" : " (not started)"}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="st-bar" aria-hidden="true"><i /></div>
+      <p className="st-working-foot">
+        It finishes on its own, even if you leave this page.
+        {!first && " The numbers below are the previous ones until it does."}
+      </p>
+    </section>
+  );
+}
+
 function Tile({ label, value, unit, sub, chip }) {
   return (
     <div className="st-tile">
@@ -366,10 +440,19 @@ function EnginePanel({ engine, health }) {
 // `viewing` is set when an admin is looking at someone else's page: a
 // banner says whose it is, and the "Open Settings" style links are left
 // out, because they would open the ADMIN's settings, not that user's.
-export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
+export function StatsView({ data, health, loading, busy, onRefresh, error, viewing }) {
   const m = data?.metrics;
   const c = data?.coaching;
   const computedAt = toDate(data?.computedAt);
+  // Working = this page asked for a rebuild, or the document says one is
+  // under way (another tab, or an admin looking at this user's page).
+  const building = buildInFlight(data);
+  const working = busy || !!building;
+  const elapsed = useElapsed(working, toDate(building?.startedAt)?.getTime());
+  const workingPanel = working && (
+    <Working stage={building?.stage || "starting"} elapsed={elapsed}
+             first={!m} viewing={viewing} />
+  );
 
   const header = (
     <>
@@ -382,10 +465,13 @@ export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
     <div className="st-head">
       <h1>Stats</h1>
       <span className="st-updated">
-        {busy ? "Reading your history…" : computedAt ? `Updated ${ago(computedAt)}` : ""}
+        {!working && computedAt ? `Updated ${ago(computedAt)}` : ""}
       </span>
       {onRefresh && (
-        <button className="btn" disabled={busy} onClick={onRefresh}>Refresh</button>
+        <button className="btn" disabled={working || loading} onClick={onRefresh}>
+          {working ? <><span className="spinner sm" aria-hidden="true" />Rebuilding…</>
+                   : "Refresh"}
+        </button>
       )}
     </div>
     </>
@@ -396,7 +482,8 @@ export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
       <div className="stats">
         {header}
         {error && <div className="notice warn">{error}</div>}
-        {!busy && !error && (
+        {workingPanel}
+        {!working && !loading && !error && (
           <p className="st-sub">Your stats are built from the jobs in your queue.
             Nothing has been computed yet.</p>
         )}
@@ -415,6 +502,11 @@ export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
     <div className="stats">
       {header}
       {error && <div className="notice warn">{error}</div>}
+      {workingPanel}
+
+      {/* While rebuilding, the previous numbers stay where they are, dimmed:
+          no blank page, no jump when the new ones land. */}
+      <div className={working ? "st-stale" : undefined} aria-busy={working || undefined}>
 
       {/* 1. What to do. The page leads with direction, then shows its work. */}
       <section className="st-coach">
@@ -599,6 +691,7 @@ export function StatsView({ data, health, busy, onRefresh, error, viewing }) {
         does not know whether an application got a reply, so nothing here
         measures outcomes.
       </p>
+      </div>
     </div>
   );
 }

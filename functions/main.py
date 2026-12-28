@@ -329,6 +329,8 @@ _STATS_FIELDS = [
 ]
 STATS_TTL_HOURS = 12      # opening the page recomputes if older than this
 STATS_MIN_MINUTES = 10    # the Refresh button cannot recompute more often
+STATS_BUILD_MINUTES = 5   # a build older than this is presumed dead (the
+                          # function's own timeout), and may be restarted
 
 
 @https_fn.on_call(timeout_sec=300, secrets=["ANTHROPIC_API_KEY"])
@@ -378,19 +380,40 @@ def refresh_stats(req: https_fn.CallableRequest) -> dict:
                  else timedelta(hours=STATS_TTL_HOURS))
         if last and current and now - last < floor:
             return {"refreshed": False}
+        # Already being built: by this user's other tab, or by an admin
+        # looking at their page. Do not pay for the same build twice; the
+        # page is watching the document and will show the one in flight.
+        started = ((snap.to_dict() or {}).get("building") or {}).get("startedAt")
+        if started and now - started < timedelta(minutes=STATS_BUILD_MINUTES):
+            return {"refreshed": False, "building": True}
 
-    profile = user_snap.to_dict() or {}
-    bar = int((profile.get("preferences") or {}).get("min_match_score") or 70)
-    funnel = user_ref.collection("stats").document("funnel").get().to_dict() or {}
-    apps = [{**(d.to_dict() or {}), "id": d.id}
-            for d in user_ref.collection("applications")
-            .select(_STATS_FIELDS).stream()]
+    def stage(name: str) -> None:
+        """Say which step this is, where the page can see it. A rebuild
+        takes long enough that the page must show real progress, and the
+        only honest source for that is the function doing the work."""
+        ref.set({"building": {"stage": name, "startedAt": now}}, merge=True)
 
-    metrics, private = user_stats.compute(apps, funnel, bar, now)
-    coaching = coach.advise(metrics, private, profile)
-    ref.set({"computedAt": now, "version": user_stats.VERSION,
-             "applications": len(apps), "metrics": metrics,
-             "coaching": coaching})
+    try:
+        stage("reading")
+        profile = user_snap.to_dict() or {}
+        bar = int((profile.get("preferences") or {}).get("min_match_score") or 70)
+        funnel = user_ref.collection("stats").document("funnel").get().to_dict() or {}
+        apps = [{**(d.to_dict() or {}), "id": d.id}
+                for d in user_ref.collection("applications")
+                .select(_STATS_FIELDS).stream()]
+        metrics, private = user_stats.compute(apps, funnel, bar, now)
+
+        stage("advising")
+        coaching = coach.advise(metrics, private, profile)
+        # set() without merge replaces the document, so `building` goes
+        # away in the same write that delivers the result.
+        ref.set({"computedAt": now, "version": user_stats.VERSION,
+                 "applications": len(apps), "metrics": metrics,
+                 "coaching": coaching})
+    except Exception:
+        # Never leave the page saying "working" over a build that died.
+        ref.set({"building": firestore.DELETE_FIELD}, merge=True)
+        raise
     log.info("stats uid=%s apps=%d coach=%s", uid, len(apps), coaching["source"])
     return {"refreshed": True}
 

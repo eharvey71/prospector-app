@@ -19,7 +19,7 @@ import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "../../lib/firebase";
 import { Nav, SignIn } from "../ui";
-import { StatsView } from "./view";
+import { StatsView, buildInFlight } from "./view";
 
 const VERSION = 1;                    // functions/user_stats.py VERSION
 const TTL_MS = 12 * 3600 * 1000;      // functions/main.py STATS_TTL_HOURS
@@ -95,7 +95,9 @@ function StatsFor({ uid, other }) {
     try {
       const call = httpsCallable(functions, "refresh_stats", { timeout: 300_000 });
       const res = await call(other ? { force, uid } : { force });
-      if (force && res.data?.refreshed === false) {
+      // "building" is not an error: someone else's request is already
+      // doing it, and the page shows that build's progress.
+      if (force && res.data?.refreshed === false && !res.data?.building) {
         setError("These were rebuilt a few minutes ago. Try again shortly.");
       }
     } catch (e) {
@@ -109,6 +111,7 @@ function StatsFor({ uid, other }) {
   // The ref keeps a failed call from being retried in a loop.
   useEffect(() => {
     if (data === undefined || tried.current) return;
+    if (buildInFlight(data)) return;      // already under way elsewhere
     const at = data?.computedAt?.seconds ? data.computedAt.seconds * 1000 : 0;
     if (!data || data.version !== VERSION || Date.now() - at > TTL_MS) {
       tried.current = true;
@@ -117,8 +120,8 @@ function StatsFor({ uid, other }) {
   }, [data, refresh]);
 
   return (
-    <StatsView data={data} health={health} busy={busy || data === undefined}
-               error={error} onRefresh={() => refresh(true)}
+    <StatsView data={data} health={health} loading={data === undefined}
+               busy={busy} error={error} onRefresh={() => refresh(true)}
                viewing={other ? (who || "another user") : null} />
   );
 }
